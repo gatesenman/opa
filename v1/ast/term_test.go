@@ -1734,15 +1734,16 @@ func TestEscapeTemplateStringStringPart(t *testing.T) {
 		inp string
 		exp string
 	}{
-		{inp: "", exp: ""},
-		{inp: "{", exp: "\\{"},
-		{inp: "\\{", exp: "\\{"},
-		{inp: "{\\{}", exp: "\\{\\{}"},
+		{inp: ``, exp: ``},
+		{inp: `{`, exp: `\{`},
+		{inp: `\{`, exp: `\\\{`},
+		{inp: `{\{}`, exp: `\{\\\{}`},
 		{inp: "\n{", exp: "\n\\{"},
-		{inp: "}{", exp: "}\\{"},
-		{inp: "no curly!!!", exp: "no curly!!!"},
-		{inp: "{unes{caped", exp: "\\{unes\\{caped"},
-		{inp: "{{{{{{{{{{", exp: "\\{\\{\\{\\{\\{\\{\\{\\{\\{\\{"},
+		{inp: `}{`, exp: `}\{`},
+		{inp: `no curly!!!`, exp: `no curly!!!`},
+		{inp: `{unes{caped`, exp: `\{unes\{caped`},
+		{inp: `{{{{{{{{{{`, exp: `\{\{\{\{\{\{\{\{\{\{`},
+		{inp: `C:\{x}`, exp: `C:\\\{x}`},
 	}
 
 	for _, c := range cases {

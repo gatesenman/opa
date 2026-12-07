@@ -1060,44 +1060,64 @@ func TemplateStringTerm(multiLine bool, parts ...Node) *Term {
 	return &Term{Value: &TemplateString{MultiLine: multiLine, Parts: parts}}
 }
 
-// EscapeTemplateStringStringPart escapes unescaped left curly braces in s - i.e "{" becomes "\{".
-// The internal representation of string terms within a template string does **NOT**
-// treat '{' as special, but expects code dealing with template strings to escape them when
-// required, such as when serializing the complete template string. Code that programmatically
-// constructs template strings should not pre-escape left curly braces in string term parts.
+// EscapeTemplateStringStringPart escapes a raw string term for use inside a
+// template string literal ($`...` or the body of $"..."). The internal
+// representation does NOT treat '{' as special; this helper turns the raw
+// characters '\' and '{' into the source escapes '\\' and '\{' so formatting
+// and String() round-trip. Code that builds template strings should pass raw
+// values here and must not pre-escape braces.
 //
-// // TODO(anders): a future optimization would be to combine this with the other escaping done
-// // for strings (e.g. escaping quotes, backslashes, and JSON control characters) in a single operation
-// // to avoid multiple passes and allocations over the same string. That's currently done by
-// // strconv.Quote, so we would need to re-implement that logic in code of our own.
-// // NOTE(anders): I would love to come up with a better name for this component than
-// // "TemplateStringStringPart"..
+// TODO(anders): combine with JSON string escaping (quotes, controls) in one
+// pass for $"..." serialization; today strconv.Quote is composed separately.
 func EscapeTemplateStringStringPart(s string) string {
-	numUnescaped := countUnescapedLeftCurly(s)
-	if numUnescaped == 0 {
+	extra := countTemplateStringEscapeOverhead(s)
+	if extra == 0 {
 		return s
 	}
-
-	return util.ByteSliceToString(AppendEscapedTemplateStringStringPart(make([]byte, 0, len(s)+numUnescaped), s))
+	return util.ByteSliceToString(AppendEscapedTemplateStringStringPart(make([]byte, 0, len(s)+extra), s))
 }
 
 func AppendEscapedTemplateStringStringPart(buf []byte, s string) []byte {
-	if s[0] == '{' {
-		buf = append(buf, '\\', s[0])
-	} else {
-		buf = append(buf, s[0])
-	}
-
-	for i := 1; i < len(s); i++ {
-		if s[i] == '{' && s[i-1] != '\\' {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\', '{':
 			buf = append(buf, '\\', s[i])
+		default:
+			buf = append(buf, s[i])
+		}
+	}
+	return buf
+}
+
+// countTemplateStringEscapeOverhead is the number of extra bytes
+// EscapeTemplateStringStringPart adds (one per '\' or '{').
+func countTemplateStringEscapeOverhead(s string) (n int) {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' || s[i] == '{' {
+			n++
+		}
+	}
+	return n
+}
+
+// appendEscapedLeftCurly writes s to buf, inserting '\' before every '{'.
+// Used after JSON escaping so backslashes are already doubled and must not be
+// escaped again; only braces still need the template escape.
+func appendEscapedLeftCurly(buf []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '{' {
+			buf = append(buf, '\\', '{')
 		} else {
 			buf = append(buf, s[i])
 		}
 	}
-
 	return buf
 }
+
+// countUnescapedLeftCurly reports how many '{' in s are not immediately
+// preceded by '\'. Prefer countTemplateStringEscapeOverhead when estimating
+// EscapeTemplateStringStringPart output size; this helper remains for callers
+// that inspect already-escaped source text.
 
 func countUnescapedLeftCurly(s string) (n int) {
 	// Note(anders): while not the functions I'd intuitively reach for to solve this,

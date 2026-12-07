@@ -1961,6 +1961,21 @@ func (w *writer) writeTermParens(parens bool, term *ast.Term, comments []*ast.Co
 	return comments, nil
 }
 
+func escapeTemplateLeftCurlyInQuotedBody(s string) string {
+	if !strings.Contains(s, "{") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + strings.Count(s, "{"))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '{' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 func (w *writer) writeTemplateString(ts *ast.TemplateString, comments []*ast.Comment) ([]*ast.Comment, error) {
 	w.write("$")
 	if ts.MultiLine {
@@ -2023,8 +2038,11 @@ func (w *writer) writeTemplateString(ts *ast.TemplateString, comments []*ast.Com
 				if ts.MultiLine {
 					w.write(ast.EscapeTemplateStringStringPart(string(s)))
 				} else {
-					str := ast.EscapeTemplateStringStringPart(s.String())
-					w.write(str[1 : len(str)-1])
+					// JSON-escape the raw value, then escape '{' for templates.
+					// Do not run EscapeTemplateStringStringPart on s.String():
+					// that double-counts backslashes and drops a literal '\' before '{'.
+					quoted := s.String()
+					w.write(escapeTemplateLeftCurlyInQuotedBody(quoted[1 : len(quoted)-1]))
 				}
 			} else {
 				s := x.String()
